@@ -5,6 +5,8 @@
 // con el `almacen` de la plataforma (disco en Node, IndexedDB en la app) y se busca localmente.
 // Es isomórfico: no usa APIs de Node.
 
+import { textoPlanoDeHtml } from './archivos.js';
+
 const POR_PAGINA = 100;
 const CONCURRENCIA = 4;
 
@@ -53,7 +55,7 @@ export function construirIndice(datasets, pesos = PESOS) {
       entidades: tokenizar(d.entidades.join(' ')),
       etiquetas: tokenizar(d.etiquetas.join(' ')),
       recursos: tokenizar(d.recursos.map((r) => r.nombre).join(' ')),
-      descripcion: tokenizar(d.descripcion),
+      descripcion: tokenizar(textoPlanoDeHtml(d.descripcion)), // también limpia cachés anteriores a este cambio
     };
     // frecuencia ponderada por campo: f~(q,D) = sum_c w_c * f_c(q,D)
     const tf = new Map();
@@ -81,6 +83,34 @@ export function puntajeBm25(indice, i, terminos) {
     s += idf * ((f * (K1 + 1)) / (f + K1 * (1 - B + (B * largo) / promedio)));
   }
   return s;
+}
+
+// ---------- duplicados ----------
+
+/**
+ * El portal tiene datasets publicados dos veces por la misma entidad con el mismo título (p. ej.
+ * «…-género» y «…-género-0», uno de ellos a veces sin archivos). En los resultados se deja uno por
+ * grupo: el que tiene archivos y, entre esos, el más reciente; los demás quedan en `duplicados`.
+ */
+export function agruparDuplicados(candidatos) {
+  const clave = (d) => `${sinTildes(d.titulo).replace(/\s+/g, ' ').trim()}|${d.entidades.join(',')}`;
+  const mejor = (a, b) =>
+    (b.d.recursos.length > 0) - (a.d.recursos.length > 0) || (b.d.modificado || '').localeCompare(a.d.modificado || '');
+  const grupos = new Map();
+  for (const c of candidatos) {
+    const k = clave(c.d);
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(c);
+  }
+  const salida = [];
+  for (const c of candidatos) {
+    const g = grupos.get(clave(c.d));
+    if (!g) continue; // grupo ya emitido
+    grupos.delete(clave(c.d));
+    const [elegido, ...resto] = [...g].sort(mejor);
+    salida.push({ ...elegido, s: Math.max(...g.map((x) => x.s)), duplicados: resto.map((x) => x.d.nombre) });
+  }
+  return salida;
 }
 
 // ---------- catálogo ----------
@@ -213,10 +243,15 @@ export function crearIndice({ api, almacen, ttlMs = 24 * 3600_000, log = () => {
       if (s > 0) candidatos.push({ d, s });
     });
     candidatos.sort((a, b) => b.s - a.s || (b.d.modificado || '').localeCompare(a.d.modificado || ''));
+    const unicos = agruparDuplicados(candidatos);
     return {
-      total: candidatos.length,
+      total: unicos.length,
       terminos,
-      resultados: candidatos.slice(0, limite).map(({ d, s }) => ({ ...d, relevancia: Number(s.toFixed(3)) })),
+      resultados: unicos.slice(0, limite).map(({ d, s, duplicados }) => ({
+        ...d,
+        relevancia: Number(s.toFixed(3)),
+        ...(duplicados.length ? { duplicados } : {}),
+      })),
     };
   }
 

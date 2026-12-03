@@ -4,7 +4,7 @@
 // Es isomórfico: usa TextDecoder y un parser CSV propio (RFC 4180 tolerante), sin APIs de Node.
 
 import * as XLSX from 'xlsx';
-import { MB, esOle, esPdf, esZip, extraerEntrada, formatoImagen, listarZip, tipoDeContenido, tipoPorNombre, trozosDeEntrada, unir } from './archivos.js';
+import { MB, errorDeDescarga, esOle, esPdf, esZip, extraerEntrada, formatoImagen, listarZip, tipoDeContenido, tipoPorNombre, trozosDeEntrada, unir } from './archivos.js';
 
 const MUESTRA_BYTES = 64 * 1024;
 
@@ -305,7 +305,10 @@ async function abrirTabla(plataforma, url, { maxMb, hoja, archivo, filaEncabezad
     headers: { 'User-Agent': plataforma.userAgent },
     maxBytes: Math.max(limite, topeCompleto),
   });
-  if (res.status >= 400) throw new Error(`No se pudo descargar el recurso (HTTP ${res.status})`);
+  if (res.status >= 400) {
+    res.cerrar();
+    throw new Error(errorDeDescarga(res.status));
+  }
   if (/html/i.test(res.tipo || '')) {
     res.cerrar();
     throw new Error('El enlace devuelve una página HTML, no un archivo de datos (posible enlace roto o caído)');

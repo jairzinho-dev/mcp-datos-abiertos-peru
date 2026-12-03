@@ -5,6 +5,7 @@
 import * as XLSX from 'xlsx';
 import { MB, decodificarTexto, descargarCompleto, docxAMarkdown, extraerEntrada, formatoImagen, htmlATexto, listarZip, tipoDeContenido, tipoPorNombre } from './archivos.js';
 import { paginaAMarkdown, pdfAMarkdown } from './pdf.js';
+import { docAMarkdown } from './doc.js';
 import { confianzaMedia, palabrasAItems } from './ocr.js';
 import { vistaDeEntrada } from './csv.js';
 
@@ -153,7 +154,7 @@ export function crearLectorDocumentos(plataforma) {
         ...recortar(partes.join('\n\n'), desde_caracter, max_caracteres),
       };
     }
-    if (tipo === 'doc') throw new Error('Es un documento de Word antiguo (.doc), que no se puede leer; solo .docx.');
+    if (tipo === 'doc') return { ...base, tipo, ...recortar(docAMarkdown(bytes), desde_caracter, max_caracteres) };
     throw new Error(`No se puede leer este tipo de archivo (${tipo})`);
   }
 

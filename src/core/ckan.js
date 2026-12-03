@@ -10,7 +10,10 @@
 //  - `package_show`, `package_list`, `group_list` y
 //    `current_package_list_with_resources` (paginado con limit/offset) sí funcionan.
 //  - Las fechas vienen como "Sáb, 11/14/2026 - 00:31" (mes/día/año).
+//  - Las descripciones traen HTML: se guardan como texto plano.
 //  - No envía cabeceras CORS: desde un WebView hay que llamar por la capa nativa.
+
+import { textoPlanoDeHtml } from './archivos.js';
 
 export const BASE_POR_DEFECTO = 'https://www.datosabiertos.gob.pe';
 // Identificador honesto del cliente. Si el WAF del portal lo rechaza (HTTP 418), lo correcto es
@@ -75,7 +78,7 @@ function normalizar(d, base) {
     id: d.id,
     nombre: d.name,
     titulo: (d.title || '').replace(/\s+/g, ' ').trim(),
-    descripcion: (d.notes || '').replace(/\s+/g, ' ').trim(),
+    descripcion: textoPlanoDeHtml(d.notes),
     entidades: (d.groups || []).map((g) => g.title).filter(Boolean),
     etiquetas: (d.tags || []).map((t) => t.name).filter(Boolean),
     licencia: d.license_title || null,
@@ -88,7 +91,7 @@ function normalizar(d, base) {
       formato: normalizarFormato(r.format, r.url),
       tamano: r.size || null,
       url: r.url,
-      descripcion: (r.description || '').replace(/\s+/g, ' ').trim() || undefined,
+      descripcion: textoPlanoDeHtml(r.description) || undefined,
     })),
   };
 }

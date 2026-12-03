@@ -11,6 +11,7 @@ import { crearCkan } from './ckan.js';
 import { crearIndice } from './indice.js';
 import { crearLectorCsv, LISTA_OPERADORES } from './csv.js';
 import { crearLectorDocumentos } from './documentos.js';
+import { textoPlanoDeHtml } from './archivos.js';
 
 export const VERSION = '0.2.0';
 
@@ -87,18 +88,8 @@ export function crearServidorMcp(plataforma) {
     return { url };
   }
 
-  // Las descripciones del portal traen HTML (<p>, <style>, &nbsp;…): se limpia al responder.
-  const sinHtml = (t) =>
-    String(t || '')
-      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/\s+/g, ' ')
-      .trim();
+  // Las descripciones ya se guardan sin HTML; se limpia de nuevo por si vienen de un caché anterior.
+  const sinHtml = textoPlanoDeHtml;
 
   function resumenDataset(d) {
     return {
@@ -110,6 +101,8 @@ export function crearServidorMcp(plataforma) {
       descripcion: ((t) => (t.length > 160 ? t.slice(0, 160) + '…' : t))(sinHtml(d.descripcion)),
       formatos: [...new Set(d.recursos.map((r) => r.formato))],
       url: d.url,
+      sin_archivos: d.recursos.length ? undefined : true,
+      duplicados: d.duplicados,
     };
   }
 
