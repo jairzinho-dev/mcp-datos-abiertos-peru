@@ -3,5 +3,4 @@ node_modules/
 logs/
 dist/
 app/public/catalogo.json
-android/
 *.apk

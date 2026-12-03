@@ -13,6 +13,7 @@ import DOMPurify from 'dompurify';
 import { crearServidorMcp } from '../../src/core/servidor.js';
 import { crearPlataformaMovil } from './plataforma-movil.js';
 import { PROVEEDORES, configuracionInicial, listarModelos, ordenDeIntento, responder } from './agente.js';
+import { cargarKeys, guardarKeys } from './claves.js';
 
 const $ = (s) => document.querySelector(s);
 const CLAVE_CONFIG = 'config-llm-v1';
@@ -20,7 +21,7 @@ const escapar = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<':
 // La respuesta del modelo puede contener texto copiado de los datasets: se sanea antes de mostrarla.
 const markdown = (s) => DOMPurify.sanitize(marked.parse(s || ''), { FORBID_TAGS: ['style', 'img', 'iframe', 'form'] });
 
-// ---------- configuración (localStorage del WebView, privado de la app) ----------
+// ---------- configuración: localStorage del WebView; las API keys, cifradas (claves.js) ----------
 
 function cargarConfig() {
   const base = configuracionInicial();
@@ -33,12 +34,19 @@ function cargarConfig() {
   } catch {}
   return base;
 }
+// Las escrituras se encadenan para que dos cambios seguidos no se guarden fuera de orden.
+let escritura = Promise.resolve();
 const guardarConfig = () => {
-  try {
-    localStorage.setItem(CLAVE_CONFIG, JSON.stringify(config));
-  } catch {}
+  escritura = escritura
+    .then(() => guardarKeys(config))
+    .then((sinKeys) => localStorage.setItem(CLAVE_CONFIG, JSON.stringify(sinKeys)))
+    .catch((e) => aviso(`No se pudo guardar la configuración: ${e.message}`));
+  return escritura;
 };
 const config = cargarConfig();
+const keysListas = cargarKeys(config)
+  .then((migradas) => migradas && guardarConfig())
+  .catch((e) => console.error('almacén cifrado:', e));
 
 // ---------- MCP dentro de la app ----------
 
@@ -642,6 +650,7 @@ if (Capacitor.isNativePlatform()) {
 }
 
 (async () => {
+  await keysListas;
   abrirConversacion(nuevaConversacion());
   pintarPie();
   await cargarIndiceConversaciones();

@@ -1,6 +1,6 @@
 {
   "name": "mcp-datos-abiertos-peru",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Servidor MCP y app Android que dan a un LLM acceso directo a la Plataforma Nacional de Datos Abiertos del Perú (datosabiertos.gob.pe)",
   "type": "module",
   "main": "src/server.js",
@@ -16,7 +16,8 @@
     "inspector": "npx @modelcontextprotocol/inspector node src/server.js",
     "app:dev": "vite",
     "app:build": "vite build",
-    "app:android": "vite build && cap sync android"
+    "app:android": "vite build && cap sync android",
+    "app:iconos": "node scripts/generar-iconos.js"
   },
   "engines": {
     "node": ">=20"
