@@ -5,8 +5,46 @@
 //  - Memoria: los CSV se descargan solo hasta el tope (cabecera Range), no en streaming.
 
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { crearMotorOcr } from '../../src/core/ocr.js';
 
 const nativo = Capacitor.isNativePlatform();
+
+// Archivos empaquetados en el APK con nombre fijo (ver copiarVendor en vite.config.js).
+const vendor = (ruta) => new URL(`vendor/${ruta}`, document.baseURI).href;
+
+/** ¿El WebView soporta WebAssembly SIMD? (módulo mínimo con una instrucción v128). */
+function haySimd() {
+  try {
+    return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+  } catch {
+    return false;
+  }
+}
+
+/** OCR con Tesseract en un Web Worker; el modelo de español va en el APK (sin CDN). */
+function crearOcrMovil() {
+  return crearMotorOcr(
+    async () => {
+      if (!haySimd()) throw new Error('El OCR necesita un WebView de Android más reciente (con WebAssembly SIMD). Actualiza "Android System WebView" desde Play Store.');
+      const { createWorker, OEM } = await import('tesseract.js');
+      return createWorker('spa', OEM.LSTM_ONLY, {
+        workerPath: vendor('tesseract/worker.min.js'),
+        corePath: vendor('tesseract/tesseract-core-simd-lstm.wasm.js'),
+        langPath: vendor('tessdata'),
+        gzip: true,
+        cacheMethod: 'none',
+      });
+    },
+    // Los bytes de una imagen van como Blob; el <canvas> de pdf.js se pasa a PNG antes de que se libere
+    (imagen) =>
+      imagen instanceof Uint8Array
+        ? new Blob([imagen])
+        : imagen.convertToBlob
+          ? imagen.convertToBlob({ type: 'image/png' })
+          : new Promise((ok) => imagen.toBlob(ok, 'image/png')),
+    { workers: 2 }, // dos núcleos: el teléfono necesita el resto para la interfaz
+  );
+}
 
 function cabecera(headers, nombre) {
   const k = Object.keys(headers || {}).find((h) => h.toLowerCase() === nombre);
@@ -106,6 +144,12 @@ export function crearPlataformaMovil({ log = console.log } = {}) {
       pdfjs.GlobalWorkerOptions.workerSrc = worker;
       return pdfjs;
     },
+    // Decodificadores WASM (JBIG2, JPEG 2000) y fuentes estándar: sin ellos los escaneos se dibujan en blanco
+    opcionesPdfjs: { wasmUrl: vendor('pdfjs/wasm/'), standardFontDataUrl: vendor('pdfjs/standard_fonts/') },
+    // OCR de PDF escaneados e imágenes: más lento en el teléfono, así que menos páginas por llamada
+    ocr: crearOcrMovil(),
+    maxPaginasOcr: 4,
+    anchoOcr: 1800,
     maxSalida: 30_000,
     log,
     almacen,

@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/server.js",
     "probar": "node scripts/probar.js",
+    "probar-ocr": "node scripts/probar-ocr.js",
     "chat": "node scripts/chat.js",
     "evaluar": "node scripts/evaluar-busqueda.js",
     "inspector": "npx @modelcontextprotocol/inspector node src/server.js",
@@ -26,10 +27,12 @@
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
     "@modelcontextprotocol/sdk": "^1.31.0",
+    "@tesseract.js-data/spa": "^1.0.0",
     "dompurify": "^3.5.0",
     "fflate": "^0.8.3",
     "marked": "^18.3.0",
     "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.7"
   },

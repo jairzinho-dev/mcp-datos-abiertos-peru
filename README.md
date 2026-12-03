@@ -20,7 +20,7 @@ Proyecto final del curso *Inteligencia Artificial Aplicada* (Universidad de Lima
 | tool | `listar_entidades` | Entidades publicadoras y su número de datasets |
 | tool | `previsualizar_recurso` | Columnas, tipos inferidos y primeras filas de una tabla: CSV, Excel (XLSX y XLS antiguo, elige hoja y detecta la fila de encabezados) o CSV/Excel dentro de un ZIP |
 | tool | `consultar_recurso` | Filtros + agregaciones (contar, suma, promedio, min, max) sobre la tabla completa (CSV en streaming; ZIP descomprimido en streaming) |
-| tool | `leer_documento` | PDF, DOCX, HTML, texto u hoja pequeña → Markdown (también dentro de un ZIP), con metadatos y paginación |
+| tool | `leer_documento` | PDF, DOCX, HTML, texto u hoja pequeña → Markdown (también dentro de un ZIP), con metadatos y paginación. PDF escaneados e imágenes (PNG, JPEG, WebP) con OCR |
 | tool | `explorar_zip` | Contenido de un ZIP: archivos, tipos, tamaños y vista rápida de cada tabla |
 | tool | `actualizar_catalogo` | Fuerza la recarga del índice local |
 | resource | `pnda://catalogo/resumen` | Totales del catálogo |
@@ -44,7 +44,7 @@ El núcleo (`src/core/`) es isomórfico: no usa APIs de Node. La red, el almacen
 - **Streaming:** los CSV se procesan fila a fila (hay archivos de más de 1 GB) y tienen un tope configurable (`max_mb`, 300 MB por defecto). Si el tope se alcanza, la respuesta lo indica (`lectura_completa: false`).
 - **Detección automática** de codificación (UTF-8 / Windows-1252) y separador (`,` `;` `|` tab).
 - **El tipo real se detecta por la firma del archivo** (`PK`, `%PDF`, OLE), no por el formato declarado: en el portal hay `.xls` que en realidad son XLSX, ZIP etiquetados como CSV, etc.
-- **Formatos:** XLSX/XLS/ODS con [SheetJS](https://sheetjs.com) 0.20.3 (de su CDN oficial: la versión de npm tiene vulnerabilidades conocidas), ZIP con [fflate](https://github.com/101arrowz/fflate) y PDF con [pdf.js](https://mozilla.github.io/pdf.js/) (Mozilla). El PDF se reconstruye a Markdown por posiciones: títulos por tamaño de letra y columnas de tablas separadas con `|`. Los PDF escaneados (imagen) se detectan y se informan.
+- **Formatos:** XLSX/XLS/ODS con [SheetJS](https://sheetjs.com) 0.20.3 (de su CDN oficial: la versión de npm tiene vulnerabilidades conocidas), ZIP con [fflate](https://github.com/101arrowz/fflate) y PDF con [pdf.js](https://mozilla.github.io/pdf.js/) (Mozilla). El PDF se reconstruye a Markdown por posiciones: títulos por tamaño de letra y columnas de tablas separadas con `|`. Los PDF escaneados y las imágenes se leen con OCR: [Tesseract](https://github.com/naptha/tesseract.js) en WebAssembly con el modelo de español, empaquetado (sin CDN). Cada página escaneada se dibuja con pdf.js (con sus decodificadores JBIG2 y JPEG 2000, los formatos habituales de los escáneres) y las palabras reconocidas pasan por la misma reconstrucción de líneas y tablas que el texto de un PDF digital, usando la línea base de cada renglón para tolerar páginas algo torcidas, y descartando los fragmentos de sellos y visados del margen (cortos y de baja confianza). Las páginas se reconocen en paralelo con varios workers (4 en la PC, 2 en el teléfono), por tandas que se ajustan a `max_caracteres`, y cada página reconocida se guarda en caché: releerla o seguir con `siguiente_pagina` es inmediato. El resultado indica qué páginas salieron de OCR y su confianza media.
 - **ZIP:** se lista sin descomprimir; los CSV de adentro se descomprimen en flujo, y cada entrada tiene un tope de tamaño (contra "bombas zip"). Los archivos nunca se escriben a disco.
 - **Seguridad:** solo se leen recursos del catálogo o de dominios `.gob.pe` (evita SSRF). Las respuestas se recortan a 60 000 caracteres.
 - **Trazabilidad:** cada llamada a una tool se registra en `logs/llamadas.jsonl` (fecha, argumentos, tiempo, éxito).
@@ -92,6 +92,8 @@ node scripts/probar.js "fallecidos covid"
 Lanza el servidor por stdio y ejecuta el flujo buscar → ver → previsualizar → consultar.
 `node scripts/probar-formatos.js` prueba PDF, DOCX, XLSX, XLS y ZIP reales del portal.
 
+`node scripts/probar-ocr.js` prueba el OCR sin red: genera un PDF escaneado (solo una imagen) con un párrafo y una tabla y comprueba que se recuperan el texto y las cifras. `node scripts/probar-ocr.js archivo.pdf` lee un PDF propio con OCR.
+
 ### Inspector oficial de MCP
 
 ```bash
@@ -119,18 +121,22 @@ En `claude_desktop_config.json`:
 |---|---|---|
 | `PNDA_URL` | `https://www.datosabiertos.gob.pe` | URL base del portal |
 | `PNDA_USER_AGENT` | `mcp-datos-abiertos-peru/0.1 (...)` | Identificador del cliente |
-| `PNDA_TTL_HORAS` | `24` | Vigencia del caché del catálogo |
+| `PNDA_TTL_HORAS` | `24` | Vigencia del caché del catálogo. Vencido, se sigue usando mientras se descarga el nuevo en segundo plano |
 | `PNDA_MAX_MB` | `300` | Tope de lectura por CSV |
 | `PNDA_MAX_MB_COMPLETO` | `200` | Tope para archivos que se leen completos (XLSX, ZIP, PDF) |
 | `PNDA_TIMEOUT_MS` | `60000` | Timeout de las llamadas a la API |
 | `PNDA_CACHE_DIR` / `PNDA_LOG_DIR` | `.cache/` / `logs/` | Directorios de caché y logs |
+| `PNDA_OCR` | (activado) | `no` desactiva el OCR |
+| `PNDA_OCR_WORKERS` | mitad de los núcleos, máx. 4 | Páginas que se reconocen a la vez (en la app, 2) |
+| `PNDA_MAX_PAGINAS_OCR` | 2 × workers | Páginas escaneadas nuevas que se reconocen por llamada (en la app, 4) |
 
 ## Limitaciones
 
 - El portal tiene un WAF que rechaza (HTTP 418) a clientes sin identificación; acepta el User-Agent honesto del proyecto.
 - En la app, cada CSV se lee hasta 40 MB (memoria del teléfono). Si el archivo es más grande, la respuesta lo marca como parcial.
 - XLSX, ZIP y PDF se cargan completos en memoria: tope de 200 MB en la computadora y 20 MB en el teléfono.
-- No se leen `.doc` antiguos ni PDF escaneados (no hay OCR).
+- No se leen `.doc` antiguos.
+- El OCR tarda unos 3 s por página y worker (con 4 workers, ~8 s por llamada en una PC; más en el teléfono), por eso se aplica a pocas páginas por llamada; puede confundir cifras, sellos y firmas, y no lee imágenes TIFF ni escritura a mano.
 - La calidad depende de los metadatos publicados: hay enlaces rotos, formatos mal etiquetados y datasets desactualizados.
 
 ## Uso de IA

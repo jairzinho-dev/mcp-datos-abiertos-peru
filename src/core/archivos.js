@@ -50,10 +50,21 @@ export const esPdf = (b) => {
   const s = String.fromCharCode(...b.subarray(0, 1024));
   return s.includes('%PDF-');
 };
+const ascii = (b, desde, hasta) => String.fromCharCode(...b.subarray(desde, hasta));
 
-/** Clasifica el contenido: pdf, xlsx, docx, zip, ole (xls/doc antiguo), html o texto. */
+/** Formato de imagen por su firma (png, jpeg, webp o tiff), o null. Son las que lee el OCR. */
+export function formatoImagen(b) {
+  if (empieza(b, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'png';
+  if (empieza(b, 0xff, 0xd8, 0xff)) return 'jpeg';
+  if (ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'WEBP') return 'webp';
+  if (empieza(b, 0x49, 0x49, 0x2a, 0x00) || empieza(b, 0x4d, 0x4d, 0x00, 0x2a)) return 'tiff';
+  return null;
+}
+
+/** Clasifica el contenido: pdf, xlsx, docx, zip, ole (xls/doc antiguo), imagen, html o texto. */
 export function tipoDeContenido(bytes, nombre = '') {
   if (esPdf(bytes)) return 'pdf';
+  if (formatoImagen(bytes)) return 'imagen';
   if (esOle(bytes)) return /\.doc$/i.test(nombre) ? 'doc' : 'xls';
   if (esZip(bytes)) {
     const n = listarZip(bytes).map((e) => e.nombre);
@@ -72,6 +83,7 @@ export function tipoPorNombre(nombre) {
   if (['csv', 'txt', 'tsv'].includes(ext)) return 'csv';
   if (['xlsx', 'xlsm', 'xls', 'ods'].includes(ext)) return 'hoja';
   if (['pdf', 'docx', 'doc', 'html', 'htm', 'md', 'json', 'xml'].includes(ext)) return 'documento';
+  if (['png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff'].includes(ext)) return 'imagen';
   if (ext === 'zip') return 'zip';
   return 'otro';
 }
