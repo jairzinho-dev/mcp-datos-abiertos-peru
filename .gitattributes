@@ -1,0 +1,6 @@
+# Scripts que corren en Linux (CI) deben conservar LF aunque se editen en Windows
+*.sh text eol=lf
+android/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary

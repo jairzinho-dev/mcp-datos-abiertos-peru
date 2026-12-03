@@ -5,7 +5,7 @@ Servidor [Model Context Protocol (MCP)](https://modelcontextprotocol.io) **y app
 - **Servidor MCP** (`src/server.js`): se conecta a Claude Desktop, VS Code o cualquier host MCP por stdio.
 - **App Android** (`app/`): chat que lleva dentro el mismo servidor MCP y funciona con la API key de **cualquier LLM** (Gemini, Groq, OpenRouter, OpenAI, Claude, DeepSeek u otro compatible con OpenAI), con rotación automática entre keys y proveedores. Se instala en un teléfono o en emuladores como BlueStacks.
 
-**Descargar el APK:** [Releases → apk](https://github.com/jairzinho-dev/mcp-datos-abiertos-peru/releases/tag/apk) (se compila solo con GitHub Actions en cada cambio de `main`).
+**Descargar el APK:** [última versión](https://github.com/jairzinho-dev/mcp-datos-abiertos-peru/releases/latest/download/datos-abiertos-peru.apk) · [todas las versiones](https://github.com/jairzinho-dev/mcp-datos-abiertos-peru/releases). Es un APK de release firmado, compilado por GitHub Actions.
 
 Proyecto final del curso *Inteligencia Artificial Aplicada* (Universidad de Lima, 2026-2). Asociado al **ODS 16, meta 16.10**: garantizar el acceso público a la información.
 
@@ -56,12 +56,31 @@ El núcleo (`src/core/`) es isomórfico: no usa APIs de Node. La red, el almacen
 | `app/src/main.js` | Interfaz (chat y ajustes); conecta cliente y servidor MCP con `InMemoryTransport` |
 | `app/src/agente.js` | Ciclo ReAct: el LLM pide herramientas MCP hasta poder responder. Proveedores, rotación de keys y traducción del historial a los formatos OpenAI y Anthropic |
 | `app/src/plataforma-movil.js` | Red nativa (CapacitorHttp), IndexedDB, lectura de CSV con `Range` hasta 40 MB |
+| `app/src/claves.js` | API keys cifradas con AES-256-GCM; la clave vive en Android Keystore y no sale del teléfono |
+| `android/` | Proyecto Android (Capacitor 8), versionado en el repo: ícono, permisos, firma y el plugin nativo `AlmacenSeguroPlugin.java` |
 
 **Rotación de proveedores:** en Ajustes se puede poner una o varias keys por proveedor. Si una key falla (cuota, 429, key inválida, caída) se prueba la siguiente; si se acaban, el siguiente proveedor. Las keys que fallan quedan en espera 1 min (10 min si son inválidas). El historial se guarda en un formato neutro, así que el cambio de proveedor ocurre a mitad de la conversación sin perderla.
 
-**Instalar en BlueStacks:** descarga `datos-abiertos-peru.apk` desde la release y arrástralo a la ventana de BlueStacks (o *Instalar APK*). Abre la app, ve a Ajustes, pega una API key (Gemini y Groq tienen nivel gratuito) y pregunta.
+**Instalar en el teléfono o en BlueStacks:** descarga `datos-abiertos-peru.apk` y ábrelo (en BlueStacks, arrástralo a la ventana). Abre la app, ve a Ajustes, pega una API key (Gemini y Groq tienen nivel gratuito) y pregunta. Las actualizaciones se instalan encima sin perder conversaciones ni keys. *Si tenías el APK de depuración de la versión 0.2, desinstálalo una vez: está firmado con otra clave y Android no deja instalar encima.*
 
-**Compilar localmente** (requiere JDK 21 y Android SDK): `npm run app:build && npx cap add android && npx cap sync android && cd android && ./gradlew assembleDebug`.
+**Seguridad de las keys:** se guardan cifradas (Android Keystore). La app no permite copias de seguridad en la nube ni pasar los datos a otro equipo, y solo usa HTTPS. Las keys de la versión 0.2 (en texto plano) se cifran solas al abrir la nueva versión.
+
+**Compilar localmente** (requiere JDK 21 y Android SDK): `npm run app:android && cd android && ./gradlew assembleDebug`. Para regenerar el ícono: `npm run app:iconos`.
+
+### Publicar una versión
+
+1. **Una sola vez, crear la clave de firma** en tu computadora (guárdala con su contraseña en un lugar seguro: si se pierde, las nuevas versiones no se podrán instalar encima de las anteriores):
+   ```
+   keytool -genkeypair -v -keystore datos-abiertos-peru.keystore -alias datos-abiertos -keyalg RSA -keysize 4096 -validity 10000
+   ```
+2. **Una sola vez, cargarla como secretos del repositorio** (nunca se sube el archivo):
+   ```
+   gh secret set ANDROID_KEYSTORE_BASE64 < <(base64 -w0 datos-abiertos-peru.keystore)
+   gh secret set ANDROID_KEYSTORE_PASSWORD
+   gh secret set ANDROID_KEY_ALIAS --body datos-abiertos
+   gh secret set ANDROID_KEY_PASSWORD
+   ```
+3. **Cada versión:** sube `version` en `package.json` (p. ej. 0.3.0 → 0.3.1), fusiona en `main` y crea la etiqueta: `git tag v0.3.1 && git push origin v0.3.1`. GitHub Actions compila, firma, verifica la firma y publica la release. El `versionCode` de Android se calcula de la versión (0.3.1 → 301).
 
 **Probar el agente sin el teléfono** (mismo código del APK):
 
