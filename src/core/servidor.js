@@ -215,6 +215,9 @@ export function crearServidorMcp(plataforma) {
         'Descarga un documento y lo convierte a Markdown para leerlo: PDF (texto por páginas, con títulos y tablas aproximadas), ' +
         'Word DOCX (títulos, listas y tablas), HTML, texto, o una hoja de cálculo pequeña como tabla. También lee un documento ' +
         'dentro de un ZIP (parámetro "archivo"). Útil para diccionarios de datos, metadatos, informes y notas metodológicas. ' +
+        'Los PDF escaneados y las imágenes (PNG, JPEG, WebP) se leen con OCR: el resultado trae `ocr` con su confianza ' +
+        'media (0–100) y puede tener errores, sobre todo en cifras; dilo si das un dato que salió de OCR. El OCR tarda unos ' +
+        'segundos por página y se aplica a pocas páginas por llamada. ' +
         'Si el texto es largo, devuelve siguiente_pagina (PDF) o siguiente_caracter (otros) para seguir leyendo.',
       inputSchema: {
         recurso_id: z.string().optional().describe('`id` del recurso (de ver_dataset). Preferido.'),
@@ -223,6 +226,10 @@ export function crearServidorMcp(plataforma) {
         desde_pagina: z.number().int().min(1).default(1).describe('Solo PDF: página desde la que leer'),
         desde_caracter: z.number().int().min(0).default(0).describe('DOCX, HTML y texto: posición desde la que leer'),
         max_caracteres: z.number().int().min(500).max(40000).default(10000),
+        ocr: z
+          .enum(['auto', 'si', 'no'])
+          .default('auto')
+          .describe('"auto": OCR solo en páginas sin texto (escaneadas) e imágenes; "si": también en páginas con texto ilegible; "no": nunca'),
       },
     },
     envolver('leer_documento', async ({ recurso_id, url, ...opciones }) => {

@@ -135,8 +135,24 @@ export function crearIndice({ api, almacen, ttlMs = 24 * 3600_000, log = () => {
     return { generado: new Date().toISOString(), fuente: 'current_package_list_with_resources', segundos, datasets };
   }
 
+  // Un catálogo vencido sigue sirviendo mientras se descarga el nuevo (~45 s): así la primera
+  // pregunta del día no espera la descarga ni agota el tiempo de espera del cliente MCP.
+  let refrescando = null;
+  function refrescarEnSegundoPlano() {
+    refrescando ??= descargarCatalogo()
+      .then(async (nuevo) => {
+        await almacen.guardar('catalogo', nuevo);
+        establecer(nuevo);
+      })
+      .catch((e) => log('no se pudo actualizar el catálogo; sigo con el anterior:', e.message))
+      .finally(() => (refrescando = null));
+  }
+
   async function obtenerCatalogo({ forzar = false, progreso } = {}) {
-    if (!forzar && vigente(catalogo)) return catalogo;
+    if (!forzar && catalogo) {
+      if (!vigente(catalogo)) refrescarEnSegundoPlano();
+      return catalogo;
+    }
     if (cargando) return cargando;
     cargando = (async () => {
       let guardado = null;
@@ -147,9 +163,13 @@ export function crearIndice({ api, almacen, ttlMs = 24 * 3600_000, log = () => {
         log('no se pudo leer el caché:', e.message);
       }
       try {
-        if (!forzar && vigente(guardado)) {
+        if (!forzar && guardado?.datasets?.length) {
           establecer(guardado);
           log(`catálogo desde caché: ${guardado.datasets.length} datasets (${guardado.generado})`);
+          if (!vigente(guardado)) {
+            log('el catálogo venció: lo uso mientras se descarga el nuevo en segundo plano');
+            refrescarEnSegundoPlano();
+          }
           return catalogo;
         }
         const nuevo = await descargarCatalogo(progreso);

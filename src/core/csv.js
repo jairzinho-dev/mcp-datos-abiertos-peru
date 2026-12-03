@@ -4,7 +4,7 @@
 // Es isomórfico: usa TextDecoder y un parser CSV propio (RFC 4180 tolerante), sin APIs de Node.
 
 import * as XLSX from 'xlsx';
-import { MB, esOle, esPdf, esZip, extraerEntrada, listarZip, tipoDeContenido, tipoPorNombre, trozosDeEntrada, unir } from './archivos.js';
+import { MB, esOle, esPdf, esZip, extraerEntrada, formatoImagen, listarZip, tipoDeContenido, tipoPorNombre, trozosDeEntrada, unir } from './archivos.js';
 
 const MUESTRA_BYTES = 64 * 1024;
 
@@ -326,6 +326,10 @@ async function abrirTabla(plataforma, url, { maxMb, hoja, archivo, filaEncabezad
     if (esPdf(cabeza)) {
       res.cerrar();
       throw new Error('El recurso es un PDF, no una tabla. Usa leer_documento para leerlo.');
+    }
+    if (formatoImagen(cabeza)) {
+      res.cerrar();
+      throw new Error('El recurso es una imagen, no una tabla. Usa leer_documento para leer su texto con OCR.');
     }
     const r = await csvDesdeTrozos(iterador, { limite, cerrar: () => res.cerrar(), inicio, estado });
     // En el teléfono la descarga ya viene cortada por la cabecera Range.

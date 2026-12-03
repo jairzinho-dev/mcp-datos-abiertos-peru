@@ -1,9 +1,11 @@
 // Herramientas para recursos que no son tablas: leer documentos (PDF, DOCX, HTML, texto) como
 // Markdown y explorar archivos ZIP (contenido, metadatos y vista rápida de cada archivo).
+// Los PDF escaneados y las imágenes se leen con OCR si la plataforma trae un motor (ver ocr.js).
 
 import * as XLSX from 'xlsx';
-import { MB, decodificarTexto, descargarCompleto, docxAMarkdown, extraerEntrada, htmlATexto, listarZip, tipoDeContenido, tipoPorNombre } from './archivos.js';
-import { pdfAMarkdown } from './pdf.js';
+import { MB, decodificarTexto, descargarCompleto, docxAMarkdown, extraerEntrada, formatoImagen, htmlATexto, listarZip, tipoDeContenido, tipoPorNombre } from './archivos.js';
+import { paginaAMarkdown, pdfAMarkdown } from './pdf.js';
+import { confianzaMedia, palabrasAItems } from './ocr.js';
 import { vistaDeEntrada } from './csv.js';
 
 function sinTildes(s) {
@@ -27,11 +29,54 @@ function recortar(texto, desde, max) {
   return { markdown: texto.slice(inicio, fin), caracteres_totales: total, desde_caracter: inicio, siguiente_caracter: fin < total ? fin : null };
 }
 
+const NOTA_OCR = 'Texto reconocido por OCR a partir de una imagen: puede tener errores, sobre todo en cifras y tablas.';
+
+/** Lee el texto de una imagen (PNG, JPEG, WebP o TIFF) con OCR y lo devuelve como Markdown. */
+export async function leerImagen(ocr, bytes) {
+  const palabras = await ocr.reconocer(await ocr.preparar(bytes));
+  // La altura real de la imagen no hace falta: solo importa el orden vertical de las líneas.
+  const alto = Math.max(0, ...palabras.map((w) => w.base));
+  const { texto } = paginaAMarkdown(palabrasAItems(palabras, alto));
+  return {
+    tipo: 'imagen',
+    formato: formatoImagen(bytes),
+    ocr: { confianza_media: confianzaMedia(palabras), nota: NOTA_OCR },
+    markdown: texto || '_(no se reconoció texto en la imagen)_',
+  };
+}
+
+/** FNV-1a de 32 bits en hexadecimal: un nombre corto y estable para la clave de la caché. */
+function hash(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Caché del OCR por página, sobre el almacén de la plataforma (disco en Node, IndexedDB en el
+ * teléfono). La clave incluye la URL, el archivo dentro del ZIP, el tamaño y el ancho de dibujo:
+ * si el portal reemplaza el archivo, cambia el tamaño y se vuelve a reconocer.
+ */
+function cacheOcr(almacen, origen) {
+  if (!almacen) return null;
+  const base = `ocr-${hash(origen)}-${hash(origen.split('').reverse().join(''))}`;
+  return {
+    async leer(n) {
+      const v = await almacen.leer(`${base}-p${n}`);
+      return v?.origen === origen ? v.pagina : null;
+    },
+    guardar: (n, pagina) => almacen.guardar(`${base}-p${n}`, { origen, pagina }),
+  };
+}
+
+const sinOcr ='Esta plataforma no tiene OCR: no se puede leer el texto de imágenes ni de documentos escaneados.';
+
 export function crearLectorDocumentos(plataforma) {
   const tope = () => (plataforma.maxMbCompleto ?? 200) * MB;
 
   /** Convierte a Markdown un PDF, DOCX, HTML, texto u hoja de cálculo (también dentro de un ZIP). */
-  async function leer(url, { archivo, desde_pagina = 1, desde_caracter = 0, max_caracteres = 10_000 } = {}) {
+  async function leer(url, { archivo, desde_pagina = 1, desde_caracter = 0, max_caracteres = 10_000, ocr = 'auto' } = {}) {
+    const motor = ocr === 'no' ? null : plataforma.ocr || null;
     const { bytes: crudos, tamanoTotal } = await descargarCompleto(plataforma, url, tope());
     let bytes = crudos;
     let nombre = decodeURIComponent(url.split('?')[0].split('/').pop() || '');
@@ -40,7 +85,7 @@ export function crearLectorDocumentos(plataforma) {
     if (tipo === 'zip') {
       const entradas = listarZip(bytes);
       if (!archivo) {
-        const docs = entradas.filter((x) => tipoPorNombre(x.nombre) === 'documento');
+        const docs = entradas.filter((x) => ['documento', 'imagen'].includes(tipoPorNombre(x.nombre)));
         if (docs.length !== 1) {
           throw new Error(
             `Es un ZIP con ${entradas.length} archivos; indica cuál leer con "archivo". ` +
@@ -60,9 +105,33 @@ export function crearLectorDocumentos(plataforma) {
     if (tipo === 'pdf') {
       if (!plataforma.cargarPdfjs) throw new Error('Esta plataforma no puede leer PDF');
       const pdfjs = await plataforma.cargarPdfjs();
-      const r = await pdfAMarkdown(pdfjs, bytes, { desde: desde_pagina, maxCaracteres: max_caracteres });
-      if (r.sin_texto) r.aviso = 'Las páginas leídas no tienen texto seleccionable: probablemente es un documento escaneado (imagen).';
+      const r = await pdfAMarkdown(pdfjs, bytes, {
+        desde: desde_pagina,
+        maxCaracteres: max_caracteres,
+        ocr: motor,
+        modoOcr: ocr,
+        maxPaginasOcr: plataforma.maxPaginasOcr ?? 5,
+        anchoOcr: plataforma.anchoOcr ?? 2400,
+        opcionesPdfjs: plataforma.opcionesPdfjs,
+        cache: motor ? cacheOcr(plataforma.almacen, `${url}#${dentroDe ? nombre : ''}#${bytes.length}#${plataforma.anchoOcr ?? 2400}`) : null,
+      });
+      const avisos = [];
+      if (r.sin_texto) {
+        avisos.push(
+          motor
+            ? 'Las páginas leídas no tienen texto, ni siquiera con OCR: pueden estar en blanco o ser imágenes sin letras.'
+            : `Las páginas leídas no tienen texto seleccionable: probablemente es un documento escaneado (imagen). ${plataforma.ocr ? 'Vuelve a leerlo con ocr "auto".' : sinOcr}`,
+        );
+      }
+      if (r.ocr_pendiente) avisos.push(`El OCR tarda unos segundos por página: se aplica a ${plataforma.maxPaginasOcr ?? 5} páginas por llamada. Sigue desde siguiente_pagina.`);
+      if (avisos.length) r.aviso = avisos.join(' ');
       return { ...base, ...r };
+    }
+    if (tipo === 'imagen') {
+      if (!motor) throw new Error(plataforma.ocr ? 'Es una imagen: para leer su texto usa ocr "auto" o "si".' : sinOcr);
+      if (formatoImagen(bytes) === 'tiff') throw new Error('Es una imagen TIFF, que el OCR no puede leer (solo PNG, JPEG y WebP).');
+      const r = await leerImagen(motor, bytes);
+      return { ...base, ...r, ...recortar(r.markdown, desde_caracter, max_caracteres) };
     }
     if (tipo === 'docx') {
       const { markdown, metadatos } = docxAMarkdown(bytes);
