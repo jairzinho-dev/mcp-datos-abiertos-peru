@@ -3,15 +3,31 @@
 // Markdown. Isomórfico: usa fflate (JavaScript puro) y TextDecoder.
 
 import { Unzip, UnzipInflate, unzipSync, strFromU8 } from 'fflate';
+import * as XLSX from 'xlsx';
 
 export const MB = 1024 * 1024;
 
 // ---------- descarga ----------
 
+/** Mensaje de error de descarga que le dice al modelo qué hacer (el portal tiene enlaces rotos). */
+export function errorDeDescarga(status) {
+  if (status === 404 || status === 410) {
+    return `El archivo ya no existe en el portal (HTTP ${status}): es un enlace roto del catálogo. Usa otro recurso del mismo dataset (ver_dataset) o busca otro dataset.`;
+  }
+  if (status === 403 || status === 418 || status === 429) {
+    return `El portal rechazó la descarga (HTTP ${status}). Puede ser un bloqueo temporal: inténtalo de nuevo en un momento.`;
+  }
+  if (status >= 500) return `El portal falló al entregar el archivo (HTTP ${status}). Inténtalo de nuevo en un momento.`;
+  return `No se pudo descargar el recurso (HTTP ${status})`;
+}
+
 /** Descarga un recurso completo (hasta maxBytes). Lanza un error claro si es más grande. */
 export async function descargarCompleto(plataforma, url, maxBytes) {
   const res = await plataforma.abrirBytes(url, { headers: { 'User-Agent': plataforma.userAgent }, maxBytes });
-  if (res.status >= 400) throw new Error(`No se pudo descargar el recurso (HTTP ${res.status})`);
+  if (res.status >= 400) {
+    res.cerrar?.();
+    throw new Error(errorDeDescarga(res.status));
+  }
   const trozos = [];
   let n = 0;
   try {
@@ -50,6 +66,14 @@ export const esPdf = (b) => {
   const s = String.fromCharCode(...b.subarray(0, 1024));
   return s.includes('%PDF-');
 };
+/** Un contenedor OLE es un Word 97–2003 si tiene el flujo «WordDocument» (si no, es un Excel antiguo). */
+function esWordAntiguo(b) {
+  try {
+    return Boolean(XLSX.CFB.find(XLSX.CFB.read(b, { type: 'array' }), 'WordDocument'));
+  } catch {
+    return false;
+  }
+}
 const ascii = (b, desde, hasta) => String.fromCharCode(...b.subarray(desde, hasta));
 
 /** Formato de imagen por su firma (png, jpeg, webp o tiff), o null. Son las que lee el OCR. */
@@ -65,7 +89,7 @@ export function formatoImagen(b) {
 export function tipoDeContenido(bytes, nombre = '') {
   if (esPdf(bytes)) return 'pdf';
   if (formatoImagen(bytes)) return 'imagen';
-  if (esOle(bytes)) return /\.doc$/i.test(nombre) ? 'doc' : 'xls';
+  if (esOle(bytes)) return esWordAntiguo(bytes) ? 'doc' : 'xls';
   if (esZip(bytes)) {
     const n = listarZip(bytes).map((e) => e.nombre);
     if (n.includes('xl/workbook.xml')) return 'xlsx';
@@ -147,12 +171,31 @@ export async function* trozosDeEntrada(bytes, nombre) {
 
 // ---------- texto ----------
 
-const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const ENTIDADES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', uuml: 'ü',
+  laquo: '«', raquo: '»', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', ndash: '–', mdash: '—', deg: '°', ordm: 'º', ordf: 'ª', iquest: '¿', iexcl: '¡',
+};
+const MAYUSCULAS = { Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', Uuml: 'Ü' };
 export function decodificarEntidades(s) {
   return s
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n) => ENTIDADES[n.toLowerCase()] ?? m);
+    .replace(/&([a-z]+);/gi, (m, n) => MAYUSCULAS[n] ?? ENTIDADES[n.toLowerCase()] ?? m);
+}
+
+/**
+ * Texto plano de un fragmento HTML en una sola línea: las descripciones del portal traen etiquetas
+ * y estilos (<span style="font-size:12px">…) que ensucian el índice de búsqueda y gastan tokens.
+ */
+export function textoPlanoDeHtml(t) {
+  return decodificarEntidades(
+    String(t || '')
+      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<[^>]+>/g, ' '),
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Decodifica texto probando UTF-8 y, si no es válido, Windows-1252. */

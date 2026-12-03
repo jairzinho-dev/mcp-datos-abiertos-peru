@@ -1,6 +1,6 @@
 # mcp-datos-abiertos-peru
 
-Servidor [Model Context Protocol (MCP)](https://modelcontextprotocol.io) **y app Android** que dan a un modelo de lenguaje acceso directo a la **Plataforma Nacional de Datos Abiertos del Perú** ([datosabiertos.gob.pe](https://www.datosabiertos.gob.pe)): buscar datasets, inspeccionarlos, calcular cifras sobre sus tablas (CSV, Excel XLSX/XLS y tablas dentro de ZIP) y leer sus documentos (PDF, DOCX, HTML) como Markdown, citando siempre la fuente.
+Servidor [Model Context Protocol (MCP)](https://modelcontextprotocol.io) **y app Android** que dan a un modelo de lenguaje acceso directo a la **Plataforma Nacional de Datos Abiertos del Perú** ([datosabiertos.gob.pe](https://www.datosabiertos.gob.pe)): buscar datasets, inspeccionarlos, calcular cifras sobre sus tablas (CSV, Excel XLSX/XLS y tablas dentro de ZIP) y leer sus documentos (PDF, Word DOCX y DOC, HTML) como Markdown, citando siempre la fuente.
 
 - **Servidor MCP** (`src/server.js`): se conecta a Claude Desktop, VS Code o cualquier host MCP por stdio.
 - **App Android** (`app/`): chat que lleva dentro el mismo servidor MCP y funciona con la API key de **cualquier LLM** (Gemini, Groq, OpenRouter, OpenAI, Claude, DeepSeek u otro compatible con OpenAI), con rotación automática entre keys y proveedores. Se instala en un teléfono o en emuladores como BlueStacks.
@@ -20,7 +20,7 @@ Proyecto final del curso *Inteligencia Artificial Aplicada* (Universidad de Lima
 | tool | `listar_entidades` | Entidades publicadoras y su número de datasets |
 | tool | `previsualizar_recurso` | Columnas, tipos inferidos y primeras filas de una tabla: CSV, Excel (XLSX y XLS antiguo, elige hoja y detecta la fila de encabezados) o CSV/Excel dentro de un ZIP |
 | tool | `consultar_recurso` | Filtros + agregaciones (contar, suma, promedio, min, max) sobre la tabla completa (CSV en streaming; ZIP descomprimido en streaming) |
-| tool | `leer_documento` | PDF, DOCX, HTML, texto u hoja pequeña → Markdown (también dentro de un ZIP), con metadatos y paginación. PDF escaneados e imágenes (PNG, JPEG, WebP) con OCR |
+| tool | `leer_documento` | PDF, Word (DOCX y DOC 97–2003), HTML, texto u hoja pequeña → Markdown (también dentro de un ZIP), con metadatos y paginación. PDF escaneados e imágenes (PNG, JPEG, WebP) con OCR |
 | tool | `explorar_zip` | Contenido de un ZIP: archivos, tipos, tamaños y vista rápida de cada tabla |
 | tool | `actualizar_catalogo` | Fuerza la recarga del índice local |
 | resource | `pnda://catalogo/resumen` | Totales del catálogo |
@@ -135,9 +135,9 @@ En `claude_desktop_config.json`:
 - El portal tiene un WAF que rechaza (HTTP 418) a clientes sin identificación; acepta el User-Agent honesto del proyecto.
 - En la app, cada CSV se lee hasta 40 MB (memoria del teléfono). Si el archivo es más grande, la respuesta lo marca como parcial.
 - XLSX, ZIP y PDF se cargan completos en memoria: tope de 200 MB en la computadora y 20 MB en el teléfono.
-- No se leen `.doc` antiguos.
 - El OCR tarda unos 3 s por página y worker (con 4 workers, ~8 s por llamada en una PC; más en el teléfono), por eso se aplica a pocas páginas por llamada; puede confundir cifras, sellos y firmas, y no lee imágenes TIFF ni escritura a mano.
-- La calidad depende de los metadatos publicados: hay enlaces rotos, formatos mal etiquetados y datasets desactualizados.
+- La calidad depende de los metadatos publicados. Se mitiga así: las descripciones se guardan sin HTML, los datasets publicados dos veces por la misma entidad se agrupan en un solo resultado (campo `duplicados`) y un enlace roto devuelve un error que pide usar otro recurso. Los formatos mal etiquetados se corrigen leyendo la firma del archivo. Lo que no se puede corregir: datos desactualizados en origen.
+- De los `.doc` se lee el cuerpo del documento (párrafos y tablas); no los encabezados, notas al pie ni archivos protegidos con contraseña.
 
 ## Uso de IA
 
